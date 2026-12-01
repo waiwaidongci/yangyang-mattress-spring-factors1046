@@ -32,5 +32,5 @@ def ingest(data: DatasetInput, user=Depends(require(Role.ANALYST))):
 
 
 @router.get("/{dataset_id}", response_model=DatasetDetail)
-def inspect(dataset_id: UUID, _user=Depends(current_user)):
-    return datasets.detail(dataset_id)
+def inspect(dataset_id: UUID, user=Depends(current_user)):
+    return datasets.detail(dataset_id, user["id"])

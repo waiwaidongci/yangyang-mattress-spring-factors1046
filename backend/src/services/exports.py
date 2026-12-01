@@ -3,9 +3,9 @@ import io
 
 from src.database import pool
 from src.domain.contract import PRIMARY_OUTPUT, RESOURCE
-from src.enums import Verdict
+from src.enums import RunKind, Verdict
 from src.errors import Problem
-from src.models import reviews, runs
+from src.models import datasets, reviews, runs, seals
 
 
 def publication(run_id):
@@ -13,9 +13,21 @@ def publication(run_id):
         run = runs.retrieve(conn, run_id)
         if run is None:
             raise Problem(404, "run_missing", "Run was not found.")
+        if run["kind"] == RunKind.BLIND:
+            raise Problem(409, "blind_not_published", "Blind validation conclusions are not publishable handoffs.")
         review = reviews.retrieve(conn, run_id)
-    if review is None or review["verdict"] != Verdict.APPROVE:
-        raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
+        if review is None or review["verdict"] != Verdict.APPROVE:
+            raise Problem(409, "release_not_approved", "Publication requires reviewer approval.")
+        dataset = datasets.retrieve(conn, run["dataset_id"])
+        excluded = set(run["report"].get("blind_excluded", []))
+        used = [row["id"] for row in dataset["rows"] if row["id"] not in excluded]
+        # Releases approved before the seal stay readable; sealing first hides them.
+        violations = seals.sealed_before(conn, used, review["created_at"])
+        if violations:
+            raise Problem(
+                409, "release_sealed",
+                f"Sealed blind samples are not readable in this release: {', '.join(violations)}.",
+            )
     return {
         "release_id": run_id,
         "resource": RESOURCE,

@@ -3,7 +3,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 
-SUMMARY = "id, dataset_id, parameters, state, attempts, created_at, finished_at, failure"
+SUMMARY = "id, dataset_id, kind, parameters, state, attempts, created_at, finished_at, failure"
 
 
 def enqueue(conn, data, actor, key):
@@ -19,6 +19,38 @@ def enqueue(conn, data, actor, key):
         f"SELECT {SUMMARY} FROM runs WHERE created_by=%s AND request_key=%s", (actor, key),
     ).fetchone()
     return existing, False
+
+
+def get_blind(conn, dataset_id):
+    return conn.execute(
+        f"SELECT {SUMMARY} FROM runs WHERE dataset_id=%s AND kind='blind'", (dataset_id,),
+    ).fetchone()
+
+
+def enqueue_blind(conn, data, actor):
+    """One blind validation per batch; the unique index arbitrates races."""
+    created = conn.execute(
+        f"""INSERT INTO runs(id,dataset_id,parameters,created_by,kind)
+        VALUES (%s,%s,%s,%s,'blind')
+        ON CONFLICT (dataset_id) WHERE kind='blind' DO NOTHING RETURNING {SUMMARY}""",
+        (uuid4(), data.dataset_id, Jsonb(data.parameters.model_dump()), actor),
+    ).fetchone()
+    if created:
+        return created, True
+    return get_blind(conn, data.dataset_id), False
+
+
+def retry_blind(conn, run_id):
+    """Requeue a failed blind validation; a concluded one is never touched."""
+    moved = conn.execute(
+        """UPDATE runs SET state='queued', failure=NULL, finished_at=NULL, attempts=0,
+        claim_token=NULL, lease_until=NULL WHERE id=%s AND kind='blind' AND state='failed'
+        RETURNING id""",
+        (run_id,),
+    ).fetchone()
+    if moved is None:
+        return None
+    return conn.execute(f"SELECT {SUMMARY} FROM runs WHERE id=%s", (run_id,)).fetchone()
 
 
 def retrieve(conn, run_id, lock=False):

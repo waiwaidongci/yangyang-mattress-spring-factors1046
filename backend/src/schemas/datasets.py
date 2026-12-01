@@ -23,3 +23,4 @@ class DatasetItem(BaseModel):
 
 class DatasetDetail(DatasetItem):
     preview: list[dict[str, Any]]
+    sealed_rows: int

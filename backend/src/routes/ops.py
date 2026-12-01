@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Query
 
 from src.cache import client
 from src.database import pool
-from src.domain import contract, decision
+from src.domain import algorithm, contract, decision
 from src.enums import Role
 from src.models import audit
 from src.principal import require
@@ -30,6 +30,13 @@ def workflow():
         "observation": contract.Observation.model_json_schema(),
         "parameters": contract.Parameters.model_json_schema(),
         "handoff_rule": decision.RULE,
+        "blind_validation": {
+            "seal": "POST /api/blind-seals (reviewer)",
+            "validate": "POST /api/blind-validations (analyst)",
+            "conclusion": "GET /api/blind-validations/{dataset_id}",
+            "error_line_z": algorithm.REVIEW_Z,
+            "one_scheme_per_batch": True,
+        },
     }
 
 

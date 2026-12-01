@@ -4,7 +4,7 @@ import json
 from src.database import pool
 from src.domain.contract import MIN_ROWS, normalize
 from src.errors import Problem
-from src.models import audit, datasets
+from src.models import audit, datasets, seals
 
 
 def prepare(data):
@@ -31,12 +31,19 @@ def ingest(data, actor_id):
     return item
 
 
-def detail(dataset_id):
+def detail(dataset_id, user_id):
     with pool.connection() as conn:
         record = datasets.retrieve(conn, dataset_id)
-    if record is None:
-        raise Problem(404, "dataset_missing", "Observation batch was not found.")
-    return {**record, "preview": record["rows"][:5]}
+        if record is None:
+            raise Problem(404, "dataset_missing", "Observation batch was not found.")
+        # Serialize against sealing so a preview cannot leak rows being sealed.
+        seals.lock_dataset(conn, dataset_id)
+        sealed = seals.all_ids(conn)
+        # Sealed readings stay hidden; whatever is previewed counts as claimed.
+        preview = [row for row in record["rows"] if row["id"] not in sealed][:5]
+        seals.record_claims(conn, dataset_id, user_id, [row["id"] for row in preview])
+        sealed_rows = sum(row["id"] in sealed for row in record["rows"])
+    return {**record, "preview": preview, "sealed_rows": sealed_rows}
 
 
 def list_batches(limit, offset):

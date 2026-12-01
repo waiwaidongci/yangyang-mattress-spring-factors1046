@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from src.domain.contract import Parameters
-from src.enums import RunState
+from src.enums import RunKind, RunState
 
 
 class RunInput(BaseModel):
@@ -17,6 +17,7 @@ class RunInput(BaseModel):
 class RunItem(BaseModel):
     id: UUID
     dataset_id: UUID
+    kind: RunKind
     state: RunState
     parameters: Parameters
     attempts: int

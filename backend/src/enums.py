@@ -7,6 +7,11 @@ class Role(StrEnum):
     READER = "reader"
 
 
+class RunKind(StrEnum):
+    STANDARD = "standard"
+    BLIND = "blind"
+
+
 class RunState(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"

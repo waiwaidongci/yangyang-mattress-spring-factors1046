@@ -17,8 +17,8 @@ curl --fail http://127.0.0.1:18272/api/workflow
 
 | 用户 | 角色权限 |
 |---|---|
-| analyst | 导入观测、提交计算、浏览并下载已发布产物 |
-| reviewer | 审核门槛、记录最终结论、读取审计、下载已发布产物 |
+| analyst | 导入观测、提交计算、提交盲验、浏览并下载已发布产物 |
+| reviewer | 审核门槛、记录最终结论、封存盲样、读取审计、下载已发布产物 |
 | reader | 查看观测、运行摘要和已发布产物 |
 
 ## 按班次交接
@@ -47,6 +47,17 @@ curl --fail http://127.0.0.1:18272/api/auth/login \
 参数 `mode=all|routine|review` 用于筛选，`limit` 和 `offset` 用于分页。可通过 `fields=id,factor_1` 选择交付字段。
 按 `worst_channel` 返回分组数量和复核数，可把 `group_totals` 中的键传给 `group` 取得组内分页。
 响应包含原始观测批次 SHA-256，便于下游追踪。
+
+## 盲验封存
+
+抽测班可留一批床垫给因子模型做盲验。封存按床垫编号（观测 `id`）全局生效：同一编号换批名重新导入后仍是盲样。
+
+1. 审核员向 `POST /api/blind-seals` 提交 `dataset_id` 与 `mattress_ids` 完成封存，重复提交幂等。试配员领过读数（批次详情预览过的编号会记录领取台账）或已有用它算的可查报告（任一含该编号的批次存在成功运行）时，对应编号拒绝封存，返回 `blind_seal_blocked`。
+2. 封存后批次详情预览隐藏封存行并返回 `sealed_rows`；新提交的普通运行自动剔除封存整张再计算，报告的 `blind_excluded` 记录剔除编号，`observations` 为剔除后行数，剔除后不足 35 行会在提交时拒绝。封存前已在队列中的运行同样按剔除后数据重跑，审核以新结果为准；含封存编号的旧报告禁止再审核（`contains_blind_samples`），需重新提交。
+3. 封存与发布并发时按先后定论：审核通过（发布）先于封存的产物仍可回读；先封存的编号不会进入任何新发布（`release_sealed`）。
+4. 分析员向 `POST /api/blind-validations` 提交 `dataset_id` 与可选 `parameters` 发起盲验：仅用未封存床垫拟合，按原误差线（拟合的 `instrument_noise_z` 与 2.6 阈值）逐张判定封存批，结论在 `report.judgment`（`verdict` 为 `within_error_lines` 或 `beyond_error_lines`）。每批只验一个方案，参数不一致返回 `blind_scheme_locked`；算分失败后可重试（202 重新入队）；出结论后重试返回原结论（200），不改换结果。盲验运行 `kind=blind`，不经审核门槛、不可发布，经 `GET /api/blind-validations/{dataset_id}` 查询。
+
+`GET /api/blind-seals` 列出封存台账，可用 `dataset_id` 过滤某批受影响的编号。封存、入队、重试均写入审计。
 
 ## 观测与算法
 
